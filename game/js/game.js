@@ -10,13 +10,13 @@ import {
   anyStoneMoving, makeStone, simulateDelivery, stepStones, stoneSpeed,
 } from './physics.js';
 import {
-  applyHogLineRule, nextHammer, scoreEnd, stonesRemaining, throwingTeam,
+  applyHogLineRule, distanceToButton, nextHammer, scoreEnd, stonesRemaining, throwingTeam,
 } from './rules.js';
 import { AI_CALL_LABELS, chooseAiShot } from './ai.js';
 import {
   drawAimGuide, drawArena, drawBroom, drawBrushTrail, drawCountingRings,
   drawHintBar, drawMessage, drawPowerMeter, drawScoreboard, drawSheet,
-  drawStone, drawTitleScreen, shotStoneOf,
+  drawStatsPanel, drawStone, drawTitleScreen, shotStoneOf,
 } from './render.js';
 import {
   playDeliveryRelease, playScoreChime, playStoneClick, setSlideSound, unlockAudio,
@@ -50,6 +50,10 @@ const state = {
   keys: new Set(),
   frozen: false, // screenshot scenes hold still
   guideCache: { key: '', path: [] },
+  mode: 'classic', difficulty: 'pro', endsTotal: ENDS_PER_MATCH,
+  comet: { red: true, gold: true }, cometArmed: false,
+  sparks: [],
+  stats: { endsWon: { red: 0, gold: 0 }, takeouts: 0, bestDraw: null, cometUsed: false },
 };
 
 function say(message, subMessage = '', holdMs = 2600) {
@@ -63,9 +67,14 @@ function totalThrown() {
   return state.thrownBy.red + state.thrownBy.gold;
 }
 
+const MODE_ENDS = { quick: 2, classic: 4, championship: 6 };
 function startMatch() {
   state.score = { red: 0, gold: 0 };
   state.end = 1;
+  state.endsTotal = MODE_ENDS[state.mode] ?? ENDS_PER_MATCH;
+  state.comet = { red: true, gold: true };
+  state.cometArmed = false;
+  state.stats = { endsWon: { red: 0, gold: 0 }, takeouts: 0, bestDraw: null, cometUsed: false };
   state.hammer = 'red';
   startEnd();
   say('End 1 — you hold the hammer', 'Gold throws first. Closest to the button scores.');
@@ -93,11 +102,13 @@ function beginTurn() {
   }
 }
 
-function deliver(team, angle, speed, spin, aiCall = null) {
+function deliver(team, angle, speed, spin, aiCall = null, comet = false) {
   const stone = makeStone(team, SHEET.hackX, SHEET.centerY);
   stone.vx = Math.cos(angle) * speed;
   stone.vy = Math.sin(angle) * speed;
   stone.spin = spin;
+  stone.comet = comet;
+  if (comet) { state.comet[team] = false; if (team === 'red') state.stats.cometUsed = true; }
   stone.delivered = true;
   stone.moving = true;
   state.stones.push(stone);
@@ -106,10 +117,16 @@ function deliver(team, angle, speed, spin, aiCall = null) {
   state.aiSweeping = team === 'gold' && aiCall !== 'takeout';
   state.phase = 'sliding';
   playDeliveryRelease();
-  if (team === 'red') say('Sweep! Sweep!', 'Hold the mouse and scrub — sweeping stretches the slide.', 1800);
+  if (comet) say('☄ COMET STONE!', 'Aurora surge bends it hard — sweep to tame the curl!', 2000);
+  else if (team === 'red') say('Sweep! Sweep!', 'Hold the mouse and scrub — sweeping stretches the slide.', 1800);
 }
 
 function finishDelivery() {
+  const thrown = state.deliveredStone;
+  if (thrown && thrown.team === 'red' && !thrown.out) {
+    const d = distanceToButton(thrown);
+    if (state.stats.bestDraw == null || d < state.stats.bestDraw) state.stats.bestDraw = d;
+  }
   const hogged = applyHogLineRule(state.deliveredStone);
   if (state.deliveredStone) state.deliveredStone.delivered = false;
   state.deliveredStone = null;
@@ -130,6 +147,7 @@ function scoreCurrentEnd() {
   state.phase = 'endScored';
   state.phaseTimer = performance.now() + 4200;
   if (result.scoringTeam) {
+    state.stats.endsWon[result.scoringTeam] += 1;
     state.score[result.scoringTeam] += result.points;
     playScoreChime(result.points);
     const name = TEAMS[result.scoringTeam].name;
@@ -143,7 +161,7 @@ function scoreCurrentEnd() {
 }
 
 function advanceAfterEnd() {
-  if (state.end >= ENDS_PER_MATCH) {
+  if (state.end >= state.endsTotal) {
     state.phase = 'matchOver';
     const { red, gold } = state.score;
     if (red > gold) say('🏆 You win the match!', `Final score ${red} — ${gold}. Click or press R to play again.`, 60000);
@@ -154,15 +172,16 @@ function advanceAfterEnd() {
   state.end += 1;
   state.hammer = state.pendingHammer ?? state.hammer;
   startEnd();
-  say(`End ${state.end} of ${ENDS_PER_MATCH}`,
+  say(`End ${state.end} of ${state.endsTotal}`,
     state.hammer === 'red' ? 'You hold the hammer — last stone is yours.' : 'Gold holds the hammer this end.');
 }
 
 function takeAiTurn() {
   const stonesLeft = STONES_PER_TEAM - state.thrownBy.gold;
-  const shot = chooseAiShot(state.stones, 'gold', stonesLeft, state.hammer === 'gold');
+  const shot = chooseAiShot(state.stones, 'gold', stonesLeft, state.hammer === 'gold', state.difficulty);
   say(AI_CALL_LABELS[shot.call] ?? 'Aurora delivers…', '', 1600);
-  deliver('gold', shot.angle, shot.speed, shot.spin, shot.call);
+  const aiComet = state.comet.gold && state.end >= state.endsTotal && stonesLeft === 1;
+  deliver('gold', shot.angle, shot.speed, shot.spin, shot.call, aiComet);
 }
 
 function playerIsSweeping() {
@@ -200,7 +219,24 @@ function update(dt, now) {
     const sweeping = playerIsSweeping();
     const collisions = stepStones(state.stones, dt, sweeping);
     for (const hit of collisions) {
-      if (hit.impact > 18) playStoneClick(hit.impact);
+      if (hit.impact > 18) {
+        playStoneClick(hit.impact);
+        for (let i = 0; i < 10; i++) {
+          const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 130;
+          state.sparks.push({ x: (hit.a.x + hit.b.x) / 2, y: (hit.a.y + hit.b.y) / 2,
+            vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.45, maxLife: 0.45 });
+        }
+        if (state.deliveredStone?.team === 'red' && hit.impact > 60 &&
+            (hit.a.team === 'gold' || hit.b.team === 'gold')) state.stats.takeouts += 1;
+      }
+    }
+    if (state.deliveredStone?.comet && stoneSpeed(state.deliveredStone) > 30) {
+      for (let i = 0; i < 3; i++) {
+        state.sparks.push({ x: state.deliveredStone.x - 14 + (Math.random() - 0.5) * 16,
+          y: state.deliveredStone.y + (Math.random() - 0.5) * 16,
+          vx: -30 - Math.random() * 40, vy: (Math.random() - 0.5) * 30,
+          life: 0.7, maxLife: 0.7, comet: true });
+      }
     }
     if (state.deliveredStone) {
       spawnBrushParticles(state.deliveredStone, sweeping);
@@ -211,6 +247,8 @@ function update(dt, now) {
 
   for (const p of state.brushParticles) p.life -= dt * 0.9;
   state.brushParticles = state.brushParticles.filter((p) => p.life > 0);
+  for (const sp of state.sparks) { sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.life -= dt; }
+  state.sparks = state.sparks.filter((sp) => sp.life > 0);
 }
 
 function aimGuidePath() {
@@ -218,22 +256,28 @@ function aimGuidePath() {
   const speed = PHYSICS.minDeliverySpeed +
     power * (PHYSICS.maxDeliverySpeed - PHYSICS.minDeliverySpeed);
   const key = [state.aimAngle.toFixed(3), power.toFixed(2), state.spin,
-    state.stones.length, totalThrown()].join('|');
+    state.stones.length, totalThrown(), state.cometArmed].join('|');
   if (state.guideCache.key !== key) {
-    const sim = simulateDelivery(state.stones, 'red', state.aimAngle, speed, state.spin, false);
+    const sim = simulateDelivery(state.stones, 'red', state.aimAngle, speed, state.spin, false, state.cometArmed);
     state.guideCache = { key, path: sim.path };
   }
   return state.guideCache.path;
 }
 
 function render(now) {
-  drawArena(ctx);
+  drawArena(ctx, now);
   drawSheet(ctx);
   drawBrushTrail(ctx, state.brushParticles);
+  for (const sp of state.sparks) {
+    const a = Math.max(0, sp.life / sp.maxLife);
+    ctx.fillStyle = sp.comet ? `rgba(110,255,205,${a})` : `rgba(255,220,130,${a})`;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.comet ? 3.4 : 2.6, 0, Math.PI * 2); ctx.fill();
+  }
 
   if ((state.phase === 'aim' || state.phase === 'charging') && state.turnTeam === 'red') {
     drawAimGuide(ctx, aimGuidePath());
     const preview = makeStone('red', SHEET.hackX, SHEET.centerY);
+    preview.comet = state.cometArmed;
     drawStone(ctx, preview, false);
   }
 
@@ -250,7 +294,7 @@ function render(now) {
 
   drawScoreboard(ctx, {
     end: state.end,
-    endsTotal: ENDS_PER_MATCH,
+    endsTotal: state.endsTotal, comet: state.comet, difficulty: state.difficulty,
     score: state.score,
     hammer: state.hammer,
     stonesLeft: stonesRemaining(state.thrownBy, STONES_PER_TEAM),
@@ -272,7 +316,8 @@ function render(now) {
     drawHintBar(ctx, 'Aurora AI is reading the ice…');
   }
 
-  if (state.phase === 'title') drawTitleScreen(ctx, now);
+  if (state.phase === 'matchOver') drawStatsPanel(ctx, state.stats, state.score);
+  if (state.phase === 'title') drawTitleScreen(ctx, now, state);
 }
 
 // ---- Input ---------------------------------------------------------------
@@ -299,7 +344,20 @@ canvas.addEventListener('pointermove', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   unlockAudio();
   state.mouse.down = true;
-  if (state.phase === 'title') { startMatch(); return; }
+  if (state.phase === 'title') {
+    const pt = canvasPoint(event);
+    const modes = ['quick', 'classic', 'championship'];
+    modes.forEach((m, i) => {
+      const x = 640 + (i - 1) * 262;
+      if (Math.abs(pt.x - x) < 118 && pt.y > 356 && pt.y < 430) state.mode = m;
+    });
+    ['rookie', 'pro', 'master'].forEach((d, i) => {
+      const x = 580 + i * 132;
+      if (Math.abs(pt.x - x) < 58 && pt.y > 466 && pt.y < 504) state.difficulty = d;
+    });
+    if (pt.y > 545) startMatch();
+    return;
+  }
   if (state.phase === 'matchOver') { startMatch(); return; }
   if (state.phase === 'endScored') { advanceAfterEnd(); return; }
   if (state.phase === 'aim' && state.turnTeam === 'red') {
@@ -317,7 +375,8 @@ window.addEventListener('pointerup', () => {
 function releaseDelivery() {
   const speed = PHYSICS.minDeliverySpeed +
     state.power * (PHYSICS.maxDeliverySpeed - PHYSICS.minDeliverySpeed);
-  deliver('red', state.aimAngle, speed, state.spin);
+  deliver('red', state.aimAngle, speed, state.spin, null, state.cometArmed && state.comet.red);
+  state.cometArmed = false;
 }
 
 window.addEventListener('keydown', (event) => {
@@ -326,6 +385,17 @@ window.addEventListener('keydown', (event) => {
   unlockAudio();
   if (key === 'enter' && (state.phase === 'title' || state.phase === 'matchOver')) startMatch();
   if (key === 'r' && state.phase !== 'title') startMatch();
+  if (state.phase === 'title') {
+    if (key === '1') state.mode = 'quick';
+    if (key === '2') state.mode = 'classic';
+    if (key === '3') state.mode = 'championship';
+    if (key === 'd') state.difficulty = { rookie: 'pro', pro: 'master', master: 'rookie' }[state.difficulty];
+  }
+  if (key === 'c' && (state.phase === 'aim') && state.comet.red) {
+    state.cometArmed = !state.cometArmed;
+    say(state.cometArmed ? '☄ Comet stone armed!' : 'Comet stone held back',
+      state.cometArmed ? 'It bends almost twice as hard. One per match.' : '', 1600);
+  }
   if (key === 'q') state.spin = -1;
   if (key === 'e') state.spin = 1;
   if (key === 'arrowup') state.aimAngle = Math.max(-0.30, state.aimAngle - 0.008);
@@ -377,6 +447,19 @@ function setupScreenshotScene(name) {
     state.phase = 'sliding';
     const sliding = placeStone('red', 618, SHEET.centerY - 34, 1.2);
     sliding.vx = 215; sliding.vy = 9; sliding.spin = 1; sliding.delivered = true;
+    sliding.comet = true;
+    state.comet.red = false; state.stats.cometUsed = true;
+    for (let i = 0; i < 90; i++) { // comet star-dust trail
+      const t = i / 90;
+      state.sparks.push({ x: 618 - t * 330 + (Math.random() - 0.5) * 22,
+        y: SHEET.centerY - 34 + t * 46 + (Math.random() - 0.5) * 26,
+        vx: 0, vy: 0, life: 0.25 + (1 - t) * 0.7, maxLife: 0.95, comet: true });
+    }
+    for (let i = 0; i < 26; i++) { // impact sparks at the guard
+      const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 90;
+      state.sparks.push({ x: 770, y: SHEET.centerY - 10, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        life: 0.2 + Math.random() * 0.3, maxLife: 0.5 });
+    }
     state.deliveredStone = sliding;
     state.mouse.down = true; // sweeping: broom + brush trail on show
     for (let i = 0; i < 46; i++) {
@@ -389,7 +472,7 @@ function setupScreenshotScene(name) {
         life: 0.35 + t * 0.65, maxLife: 1,
       });
     }
-    say('Sweep! Sweep!', 'Red drawing to the button — hammer in hand', 60000);
+    say('☄ COMET STONE!', 'Aurora surge bends it to the button — sweep!', 60000);
   } else if (name === 'aim') {
     state.phase = 'charging';
     state.power = 0.47;
@@ -402,12 +485,20 @@ function setupScreenshotScene(name) {
     state.thrownBy = { red: 8, gold: 8 };
     const result = scoreEnd(state.stones);
     state.counting = result.counting;
+    state.stats = { endsWon: { red: 2, gold: 1 }, takeouts: 3, bestDraw: 18, cometUsed: true };
     say('RED scores 1!', 'Shot stone on the button — Gold takes the hammer', 60000);
-  } else if (name === 'title') {
+  } else if (name === 'title' || name === 'menu') {
     state.phase = 'title';
     state.end = 1;
     state.score = { red: 0, gold: 0 };
     state.thrownBy = { red: 0, gold: 0 };
+  } else if (name === 'stats') {
+    state.phase = 'matchOver';
+    state.end = 4; state.score = { red: 6, gold: 4 };
+    state.thrownBy = { red: 8, gold: 8 };
+    state.stats = { endsWon: { red: 3, gold: 1 }, takeouts: 4, bestDraw: 14, cometUsed: true };
+    state.comet = { red: false, gold: false };
+    say('🏆 You win the match!', 'Final score 6 — 4. Click or press R to play again.', 60000);
   }
 }
 

@@ -16,6 +16,7 @@ export function makeStone(team, x, y) {
     moving: false,
     delivered: false,   // true for the stone currently being thrown
     touchedStone: false,
+    comet: false,       // Aurora Surge comet stone: bends far harder
     out: false,
   };
 }
@@ -51,7 +52,7 @@ export function stepStones(stones, dt, sweeping) {
       // a curling stone bends most in the last third of its run.
       if (stone.spin !== 0 && speed > 12) {
         const curlScale = brushed ? PHYSICS.brushedCurl : 1;
-        const lateral = stone.spin * (PHYSICS.curlStrength / Math.max(speed, 55)) * curlScale;
+        const lateral = stone.spin * (PHYSICS.curlStrength / Math.max(speed, 55)) * curlScale * (stone.comet ? 1.9 : 1);
         const px = -stone.vy / speed;
         const py = stone.vx / speed;
         stone.vx += px * lateral * h;
@@ -127,12 +128,13 @@ function removeOutOfPlayStones(stones) {
  * stops. Used for the aim guide and by the AI to read the ice before it
  * throws — the same physics the real slide uses, no shortcuts.
  */
-export function simulateDelivery(stones, team, angle, speed, spin, sweeping = false) {
+export function simulateDelivery(stones, team, angle, speed, spin, sweeping = false, comet = false) {
   const clones = stones.filter((s) => !s.out).map((s) => ({ ...s, delivered: false }));
   const thrown = makeStone(team, SHEET.hackX, SHEET.centerY);
   thrown.vx = Math.cos(angle) * speed;
   thrown.vy = Math.sin(angle) * speed;
   thrown.spin = spin;
+  thrown.comet = comet;
   thrown.delivered = true;
   clones.push(thrown);
   const path = [{ x: thrown.x, y: thrown.y }];

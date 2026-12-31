@@ -34,7 +34,8 @@ function aimAngleAt(x, y) {
  * `stonesLeft` includes this stone; with hammer and last stone it plays
  * for the win, without it, it tries to steal or force a single.
  */
-export function chooseAiShot(stones, team, stonesLeft, hasHammer) {
+export function chooseAiShot(stones, team, stonesLeft, hasHammer, difficulty = 'pro') {
+  const errScale = { rookie: 2.6, pro: 1, master: 0.35 }[difficulty] ?? 1;
   const ranked = houseStonesByCloseness(stones);
   const shotStone = ranked[0];
   const opponentShot = shotStone && shotStone.team !== team ? shotStone : null;
@@ -91,8 +92,12 @@ export function chooseAiShot(stones, team, stonesLeft, hasHammer) {
     if (sim.thrown.out) value -= 2.5;
     if (hasHammer && stonesLeft === 1 && value > 3) value += 1.5; // play to win
     // A whisper of human error so the skip is beatable.
-    value += (Math.random() - 0.5) * 0.22;
+    value += (Math.random() - 0.5) * 0.22 * errScale;
     if (!best || value > best.value) best = { ...candidate, value };
+  }
+  if (best && errScale !== 1) {
+    best.angle += (Math.random() - 0.5) * 0.012 * errScale;
+    best.speed *= 1 + (Math.random() - 0.5) * 0.03 * errScale;
   }
   return best;
 }

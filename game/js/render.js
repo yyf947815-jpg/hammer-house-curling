@@ -23,38 +23,128 @@ const ICE_SPECKLES = (() => {
   }));
 })();
 
-export function drawArena(ctx) {
+const STARS = (() => {
+  const rand = seededRandom(777001);
+  return Array.from({ length: 220 }, () => ({
+    x: rand() * VIEW.width, y: rand() * 300, r: 0.5 + rand() * 1.6, tw: rand() * 6.28,
+  }));
+})();
+const PINES = (() => {
+  const rand = seededRandom(4242);
+  return Array.from({ length: 90 }, () => ({ x: rand() * VIEW.width, h: 26 + rand() * 54, w: 10 + rand() * 14 }));
+})();
+
+/** Aurora Night arena: animated aurora ribbons, stars, moon, pine ridge.
+ *  The sheet floats as a lit ice slab over the frozen lake — a pseudo-3D
+ *  diorama built with canvas gradients, extrusion and long shadows. */
+export function drawArena(ctx, timeMs = 0) {
+  const t = timeMs / 1000;
   const bg = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  bg.addColorStop(0, '#0d2138');
-  bg.addColorStop(0.55, '#0a1828');
-  bg.addColorStop(1, '#06101e');
+  bg.addColorStop(0, '#04101f');
+  bg.addColorStop(0.42, '#082238');
+  bg.addColorStop(0.75, '#0a2c44');
+  bg.addColorStop(1, '#06182a');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // Arena glow pools above the sheet.
-  for (const gx of [300, 640, 980]) {
-    const glow = ctx.createRadialGradient(gx, 70, 10, gx, 70, 340);
-    glow.addColorStop(0, 'rgba(140,200,255,0.20)');
-    glow.addColorStop(1, 'rgba(140,200,255,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(gx - 340, 0, 680, 420);
+  // Stars.
+  for (const star of STARS) {
+    const a = 0.35 + 0.6 * Math.abs(Math.sin(t * 0.9 + star.tw));
+    ctx.fillStyle = `rgba(220,240,255,${a})`;
+    ctx.beginPath(); ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); ctx.fill();
   }
+  // Moon with halo, top right.
+  const moon = ctx.createRadialGradient(1168, 58, 6, 1168, 58, 90);
+  moon.addColorStop(0, 'rgba(240,248,255,0.95)');
+  moon.addColorStop(0.25, 'rgba(200,225,255,0.35)');
+  moon.addColorStop(1, 'rgba(200,225,255,0)');
+  ctx.fillStyle = moon; ctx.fillRect(1060, -40, 220, 200);
+  ctx.fillStyle = '#eef6ff';
+  ctx.beginPath(); ctx.arc(1168, 58, 21, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(160,190,220,0.5)';
+  ctx.beginPath(); ctx.arc(1160, 50, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(1176, 66, 3.2, 0, Math.PI * 2); ctx.fill();
+  // Aurora ribbons: layered sine curtains, green -> teal -> violet.
+  const ribbons = [
+    { y: 58, amp: 30, col: 'rgba(64,255,170,', a: 0.55, w: 70, ph: 0 },
+    { y: 88, amp: 38, col: 'rgba(40,220,255,', a: 0.42, w: 90, ph: 1.7 },
+    { y: 36, amp: 22, col: 'rgba(170,110,255,', a: 0.38, w: 56, ph: 3.4 },
+  ];
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (const rb of ribbons) {
+    for (let layer = 0; layer < 3; layer++) {
+      ctx.beginPath();
+      for (let x = -40; x <= VIEW.width + 40; x += 16) {
+        const y = rb.y + Math.sin(x / 260 + t * 0.35 + rb.ph) * rb.amp
+          + Math.sin(x / 97 - t * 0.22 + rb.ph) * 9 + layer * 13;
+        if (x === -40) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      for (let x = VIEW.width + 40; x >= -40; x -= 16) {
+        const y = rb.y + rb.w + Math.sin(x / 260 + t * 0.35 + rb.ph) * rb.amp
+          + Math.sin(x / 97 - t * 0.22 + rb.ph) * 9 + layer * 13;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, rb.y - 20, 0, rb.y + rb.w + 50);
+      grad.addColorStop(0, rb.col + (rb.a * (1 - layer * 0.3)) + ')');
+      grad.addColorStop(1, rb.col + '0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  // Distant mountain ridge + pine silhouettes (depth layers).
+  ctx.fillStyle = 'rgba(10,34,54,0.9)';
+  ctx.beginPath(); ctx.moveTo(0, 150);
+  const peaks = [[0,150],[150,96],[300,138],[470,84],[640,132],[820,92],[990,140],[1140,100],[1280,146]];
+  for (const [x, y] of peaks) ctx.lineTo(x, y);
+  ctx.lineTo(VIEW.width, 190); ctx.lineTo(0, 190); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(4,18,30,0.95)';
+  for (const pine of PINES) {
+    const baseY = 168 + (pine.x % 37);
+    ctx.beginPath();
+    ctx.moveTo(pine.x, baseY - pine.h);
+    ctx.lineTo(pine.x - pine.w / 2, baseY);
+    ctx.lineTo(pine.x + pine.w / 2, baseY);
+    ctx.closePath(); ctx.fill();
+  }
+  // Frozen-lake floor glow under the slab.
+  const floor = ctx.createRadialGradient(640, 640, 60, 640, 640, 720);
+  floor.addColorStop(0, 'rgba(90,200,255,0.20)');
+  floor.addColorStop(1, 'rgba(90,200,255,0)');
+  ctx.fillStyle = floor; ctx.fillRect(0, 430, VIEW.width, 290);
 }
 
 export function drawSheet(ctx) {
   const { left, right, top, bottom } = SHEET;
+  // Ice slab: extruded sides + long cast shadow give the pseudo-3D lift.
+  ctx.fillStyle = 'rgba(2,10,20,0.55)';
+  roundRect(ctx, left - 6, top + 22, right - left + 32, bottom - top + 32, 20);
+  ctx.fill();
+  const slabSide = ctx.createLinearGradient(0, bottom, 0, bottom + 30);
+  slabSide.addColorStop(0, '#1d5f8f');
+  slabSide.addColorStop(1, '#0a2c48');
+  ctx.fillStyle = slabSide;
+  roundRect(ctx, left - 16, top - 2, right - left + 32, bottom - top + 34, 18);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(140,230,255,0.35)';
+  ctx.fillRect(left - 16, bottom + 14, right - left + 32, 3);
   // Boards around the ice.
-  ctx.fillStyle = '#123a5e';
+  const boardGrad = ctx.createLinearGradient(0, top - 16, 0, bottom + 16);
+  boardGrad.addColorStop(0, '#17507e');
+  boardGrad.addColorStop(1, '#0d3358');
+  ctx.fillStyle = boardGrad;
   roundRect(ctx, left - 16, top - 16, right - left + 32, bottom - top + 32, 18);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(160,210,255,0.5)';
+  ctx.strokeStyle = 'rgba(160,230,255,0.65)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   // Ice surface with a lengthwise sheen.
   const ice = ctx.createLinearGradient(left, top, right, bottom);
-  ice.addColorStop(0, '#dceefb');
-  ice.addColorStop(0.45, '#f4faff');
-  ice.addColorStop(1, '#d3e7f7');
+  ice.addColorStop(0, '#c9e4f8');
+  ice.addColorStop(0.45, '#eaf6ff');
+  ice.addColorStop(1, '#bcdcf4');
   ctx.fillStyle = ice;
   roundRect(ctx, left, top, right - left, bottom - top, 10);
   ctx.fill();
@@ -75,6 +165,27 @@ export function drawSheet(ctx) {
     ctx.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Aurora reflection sheen sweeping across the ice.
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (const [col, yy, hh] of [['rgba(64,255,170,0.22)', 150, 90], ['rgba(60,200,255,0.18)', 300, 120], ['rgba(170,110,255,0.16)', 470, 80]]) {
+    const sheen = ctx.createLinearGradient(left, yy, right, yy + hh);
+    sheen.addColorStop(0, 'rgba(0,0,0,0)');
+    sheen.addColorStop(0.5, col);
+    sheen.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.moveTo(left, yy + hh); ctx.lineTo(left + 380, yy); ctx.lineTo(right, yy + 40); ctx.lineTo(right - 320, yy + hh + 30);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  // Hairline cracks in the lake ice.
+  ctx.strokeStyle = 'rgba(110,170,220,0.35)';
+  ctx.lineWidth = 1.2;
+  const cracks = [[210,180,300,215,380,205],[520,540,610,505,700,525],[760,170,845,200,905,185],[300,470,375,445,450,462]];
+  for (const [x1,y1,x2,y2,x3,y3] of cracks) {
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.stroke();
+  }
   drawHouse(ctx);
   drawSheetLines(ctx);
   ctx.restore();
@@ -89,7 +200,12 @@ export function drawSheet(ctx) {
 
 function drawHouse(ctx) {
   const { houseX: cx, houseY: cy, ringRadii } = SHEET;
-  const ringColours = ['#1d6fb8', '#f7fbff', '#d7263d', '#f7fbff'];
+  const halo = ctx.createRadialGradient(cx, cy, 20, cx, cy, 190);
+  halo.addColorStop(0, 'rgba(90,220,255,0.30)');
+  halo.addColorStop(1, 'rgba(90,220,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(cx, cy, 190, 0, Math.PI * 2); ctx.fill();
+  const ringColours = ['#1668b4', '#f7fbff', '#d7263d', '#f7fbff'];
   ringRadii.forEach((radius, i) => {
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -139,11 +255,22 @@ export function drawStone(ctx, stone, isShotStone) {
   if (stone.out) return;
   const team = TEAMS[stone.team];
   const r = STONE_RADIUS;
-  // Contact shadow.
+  // Contact shadow (long, low sun) + comet aura.
   ctx.beginPath();
-  ctx.ellipse(stone.x + 3, stone.y + 5, r * 0.98, r * 0.82, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(15,40,70,0.30)';
+  ctx.ellipse(stone.x + 7, stone.y + 9, r * 1.12, r * 0.78, 0.35, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10,34,64,0.38)';
   ctx.fill();
+  if (stone.comet) {
+    const aura = ctx.createRadialGradient(stone.x, stone.y, r * 0.4, stone.x, stone.y, r * 2.6);
+    aura.addColorStop(0, 'rgba(120,255,210,0.75)');
+    aura.addColorStop(0.45, 'rgba(70,200,255,0.35)');
+    aura.addColorStop(1, 'rgba(70,200,255,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(stone.x, stone.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,255,225,0.95)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(stone.x, stone.y, r + 3.5, 0, Math.PI * 2); ctx.stroke();
+  }
   if (isShotStone) {
     ctx.beginPath();
     ctx.arc(stone.x, stone.y, r + 6, 0, Math.PI * 2);
@@ -262,14 +389,14 @@ export function drawAimGuide(ctx, path) {
 }
 
 export function drawScoreboard(ctx, state) {
-  const { end, endsTotal, score, hammer, stonesLeft, turnTeam } = state;
+  const { end, endsTotal, score, hammer, stonesLeft, turnTeam, comet = {}, difficulty = '' } = state;
   ctx.save();
   // Board.
   const board = ctx.createLinearGradient(0, 10, 0, 84);
   board.addColorStop(0, 'rgba(10,32,56,0.96)');
   board.addColorStop(1, 'rgba(6,20,38,0.96)');
   ctx.fillStyle = board;
-  roundRect(ctx, 240, 8, 800, 88, 14);
+  roundRect(ctx, 240, 8, 800, 104, 14);
   ctx.fill();
   ctx.strokeStyle = 'rgba(140,200,255,0.45)';
   ctx.lineWidth = 1.5;
@@ -278,10 +405,20 @@ export function drawScoreboard(ctx, state) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#9fd0ff';
   ctx.font = '700 15px system-ui, sans-serif';
-  ctx.fillText(`END ${end} / ${endsTotal}`, VIEW.width / 2, 34);
+  ctx.fillText(`END ${end} / ${endsTotal}${difficulty ? ' · ' + difficulty.toUpperCase() : ''}`, VIEW.width / 2, 34);
 
   drawTeamScore(ctx, 'red', 430, score.red, hammer === 'red', stonesLeft.red, turnTeam === 'red');
   drawTeamScore(ctx, 'gold', 850, score.gold, hammer === 'gold', stonesLeft.gold, turnTeam === 'gold');
+  ctx.font = '800 13px system-ui, sans-serif';
+  for (const [ready, label, bx] of [[comet.red, comet.red ? '☄ COMET READY (C)' : '☄ comet spent', 128],
+      [comet.gold, comet.gold ? '☄ COMET READY' : '☄ comet spent', 1152]]) {
+    ctx.fillStyle = 'rgba(6,24,42,0.85)';
+    roundRect(ctx, bx - 82, 42, 164, 30, 15); ctx.fill();
+    ctx.strokeStyle = ready ? 'rgba(92,255,192,0.8)' : 'rgba(140,180,215,0.35)';
+    ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = ready ? '#7dffd4' : 'rgba(160,190,215,0.55)';
+    ctx.fillText(label, bx, 62);
+  }
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 40px system-ui, sans-serif';
@@ -390,33 +527,153 @@ export function drawHintBar(ctx, text) {
   ctx.restore();
 }
 
-export function drawTitleScreen(ctx, timeMs) {
+export function drawTitleScreen(ctx, timeMs, settings = {}) {
+  const { mode = 'classic', difficulty = 'pro' } = settings;
   ctx.save();
-  ctx.fillStyle = 'rgba(4,14,28,0.55)';
+  ctx.fillStyle = 'rgba(3,12,24,0.48)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   ctx.textAlign = 'center';
-  const bob = Math.sin(timeMs / 600) * 4;
+  const bob = Math.sin(timeMs / 600) * 3;
+  // Mascot: Nuki the arctic fox skip, drawn from shapes.
+  drawFox(ctx, 640, 128 + bob);
   ctx.fillStyle = '#ffd23c';
-  ctx.font = '900 84px system-ui, sans-serif';
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 5;
-  ctx.fillText('HAMMER & HOUSE', VIEW.width / 2, 268 + bob);
+  ctx.font = '900 76px system-ui, sans-serif';
+  ctx.shadowColor = 'rgba(64,255,170,0.55)';
+  ctx.shadowBlur = 26;
+  ctx.fillText('HAMMER & HOUSE', VIEW.width / 2, 252 + bob);
   ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = '#a8ffd9';
+  ctx.font = '800 24px system-ui, sans-serif';
+  ctx.fillText('✦ AURORA SURGE ✦  curling under the northern lights', VIEW.width / 2, 290);
   ctx.fillStyle = '#e8f4ff';
-  ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText('A curling duel against the Aurora AI skip', VIEW.width / 2, 318);
-  ctx.font = '600 19px system-ui, sans-serif';
-  ctx.fillStyle = '#bfe0ff';
-  ctx.fillText('4 ends · 8 stones a side · closest to the button scores', VIEW.width / 2, 356);
-  ctx.fillText('Aim with the mouse · hold to charge weight · release to deliver', VIEW.width / 2, 392);
-  ctx.fillText('Then sweep! Hold the mouse and scrub to stretch the slide', VIEW.width / 2, 422);
-  const pulse = 0.65 + Math.sin(timeMs / 320) * 0.35;
+  ctx.font = '600 18px system-ui, sans-serif';
+  ctx.fillText('Out-curl the Aurora AI skip · sweep the slide · unleash your ☄ Comet Stone', VIEW.width / 2, 322);
+  // Mode cards.
+  const modes = [
+    ['quick', 'QUICK DUEL', '2 ends · fast'], ['classic', 'CLASSIC', '4 ends · standard'],
+    ['championship', 'CHAMPIONSHIP', '6 ends · marathon'],
+  ];
+  modes.forEach(([id, label, sub], i) => {
+    const x = 640 + (i - 1) * 262, y = 356;
+    const active = mode === id;
+    ctx.fillStyle = active ? 'rgba(20,90,70,0.92)' : 'rgba(8,30,52,0.88)';
+    roundRect(ctx, x - 118, y, 236, 74, 14); ctx.fill();
+    ctx.strokeStyle = active ? '#5cffc0' : 'rgba(140,200,255,0.45)';
+    ctx.lineWidth = active ? 3 : 1.5; ctx.stroke();
+    ctx.fillStyle = active ? '#d8fff0' : '#cfe9ff';
+    ctx.font = '800 21px system-ui, sans-serif';
+    ctx.fillText(label, x, y + 32);
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(200,235,255,0.85)';
+    ctx.fillText(sub, x, y + 56);
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.fillText(`press ${i + 1}`, x, y + 92);
+  });
+  // Difficulty row.
+  const diffs = [['rookie', 'ROOKIE'], ['pro', 'PRO'], ['master', 'MASTER']];
+  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.fillStyle = '#9fd0ff';
+  ctx.fillText('AI SKIP:', 470, 492);
+  diffs.forEach(([id, label], i) => {
+    const x = 580 + i * 132;
+    const active = difficulty === id;
+    ctx.fillStyle = active ? 'rgba(120,70,10,0.92)' : 'rgba(8,30,52,0.85)';
+    roundRect(ctx, x - 58, 466, 116, 38, 19); ctx.fill();
+    ctx.strokeStyle = active ? '#ffd23c' : 'rgba(140,200,255,0.4)';
+    ctx.lineWidth = active ? 2.5 : 1.2; ctx.stroke();
+    ctx.fillStyle = active ? '#fff3cf' : '#cfe9ff';
+    ctx.font = '800 16px system-ui, sans-serif';
+    ctx.fillText(label, x, 491);
+  });
+  ctx.font = '600 16px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(200,235,255,0.9)';
+  ctx.fillText('1/2/3 mode · D difficulty · mouse aims, hold to charge, release, then sweep!', VIEW.width / 2, 538);
+  const pulse = 0.7 + Math.sin(timeMs / 320) * 0.3;
   ctx.globalAlpha = pulse;
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 30px system-ui, sans-serif';
-  ctx.fillText('Click or press Enter to play', VIEW.width / 2, 492);
+  ctx.fillText('▶  Click or press Enter to play', VIEW.width / 2, 588);
+  ctx.restore();
+}
+
+/** Nuki, the arctic-fox mascot skip. */
+function drawFox(ctx, cx, cy) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#f4f9ff';
+  for (const dir of [-1, 1]) { // ears
+    ctx.beginPath();
+    ctx.moveTo(dir * 14, -16); ctx.lineTo(dir * 40, -54); ctx.lineTo(dir * 44, -8);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffb3c2';
+    ctx.beginPath();
+    ctx.moveTo(dir * 21, -19); ctx.lineTo(dir * 37, -44); ctx.lineTo(dir * 39, -13);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f4f9ff';
+  }
+  // Fluffy tail curling up beside the head.
+  ctx.beginPath(); ctx.ellipse(52, 16, 15, 30, 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d9e9f7';
+  ctx.beginPath(); ctx.ellipse(58, -8, 9, 14, 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f4f9ff';
+  ctx.beginPath(); ctx.ellipse(0, 0, 38, 30, 0, 0, Math.PI * 2); ctx.fill();
+  for (const dir of [-1, 1]) { // cheek tufts
+    ctx.beginPath();
+    ctx.moveTo(dir * 30, 2); ctx.lineTo(dir * 50, 12); ctx.lineTo(dir * 30, 20);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,150,170,0.55)';
+  for (const dir of [-1, 1]) { ctx.beginPath(); ctx.ellipse(dir * 24, 8, 6, 3.6, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#e6f0fa';
+  ctx.beginPath(); ctx.ellipse(0, 14, 20, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#16283c';
+  for (const dir of [-1, 1]) { ctx.beginPath(); ctx.arc(dir * 14, -4, 3.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.beginPath(); ctx.ellipse(0, 8, 5, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#16283c'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 10, 9, 0.25, Math.PI - 0.25); ctx.stroke();
+  // Teal scarf.
+  ctx.fillStyle = '#14b8a6';
+  roundRect(ctx, -30, 24, 60, 13, 6); ctx.fill();
+  ctx.fillStyle = '#0d9488';
+  roundRect(ctx, 14, 34, 14, 26, 5); ctx.fill();
+  ctx.restore();
+}
+
+/** Match-over stats + achievements panel. */
+export function drawStatsPanel(ctx, stats, score) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(4,16,30,0.88)';
+  roundRect(ctx, 300, 196, 680, 330, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(92,255,192,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8ffd9';
+  ctx.font = '800 24px system-ui, sans-serif';
+  ctx.fillText('MATCH STATISTICS', 640, 238);
+  const rows = [
+    ['Ends won', `${stats.endsWon.red} — ${stats.endsWon.gold}`],
+    ['Takeouts landed', String(stats.takeouts)],
+    ['Closest draw to button', stats.bestDraw == null ? '—' : `${Math.round(stats.bestDraw)} px`],
+    ['☄ Comet stone', stats.cometUsed ? 'unleashed!' : 'never used'],
+    ['Final score', `${score.red} — ${score.gold}`],
+  ];
+  ctx.font = '600 19px system-ui, sans-serif';
+  rows.forEach(([label, value], i) => {
+    const y = 282 + i * 38;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#cfe9ff'; ctx.fillText(label, 410, y);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff'; ctx.fillText(value, 870, y);
+  });
+  const badges = [];
+  if (stats.takeouts >= 3) badges.push('🎯 Sharpshooter');
+  if (stats.bestDraw != null && stats.bestDraw < 24) badges.push('🧲 Button Magnet');
+  if (stats.cometUsed) badges.push('☄ Comet Rider');
+  if (score.red > score.gold) badges.push('🏆 Aurora Champion');
+  if (badges.length) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffd23c';
+    ctx.font = '800 17px system-ui, sans-serif';
+    ctx.fillText(badges.join('  '), 640, 496);
+  }
   ctx.restore();
 }
 

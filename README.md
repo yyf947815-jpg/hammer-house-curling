@@ -2,10 +2,19 @@
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/yyf947815-jpg/hammer-house-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/yyf947815-jpg/hammer-house-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 
-# Hammer & House
+# Hammer & House — Aurora Surge
 
-A complete curling duel against the Aurora AI skip, built for the
-make.fun "Make the best curling game" bounty.
+A complete curling duel under the northern lights, against the Aurora AI
+skip and Nuki the arctic-fox mascot, built for the make.fun
+"Make the best curling game" bounty.
+
+**Aurora Surge (v2):** animated aurora ribbons, stars, moon and pine
+ridge over a floating pseudo-3D ice slab with aurora reflections and
+hairline cracks; a once-per-match **☄ Comet Stone** (press C) that
+bends almost twice as hard and trails star-dust; three match modes
+(Quick Duel 2 ends / Classic 4 / Championship 6), three AI difficulties
+(Rookie / Pro / Master), collision sparks, and a match statistics panel
+with achievement badges.
 
 - 4 ends, 8 stones a side, real scoring: only the team closest to the
   button scores, hammer passes to the team that did not score, blank
@@ -25,7 +34,9 @@ node serve.ts        # or any static server
 # then open http://localhost:8080/game/
 
 Mouse aims, hold mouse/Space to charge weight, release to deliver,
-Q/E chooses the turn, then hold the mouse and scrub to sweep.
+Q/E chooses the turn, C arms the Comet Stone, then hold the mouse and
+scrub to sweep. On the title screen: 1/2/3 picks the mode, D cycles
+the AI difficulty.
 
 ## Layout
 
