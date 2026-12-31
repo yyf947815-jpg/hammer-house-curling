@@ -1,4 +1,6 @@
-// Hammer & House entry point (Node 22, standard library only).
+// Hammer & House — Aurora Surge edition entry point (Node 22, stdlib only).
+// The comet stone, aurora sheet and animated athletes all live in game/;
+// this file only stages that site and builds the judge's dossier.
 //
 // The game itself is the static site in game/ (index.html plus ES
 // modules, no network requests). This program hands it in: it stages
@@ -36,8 +38,10 @@ const caps: DossierCaps = {
 
 try {
   const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
-  console.log(`dossier.json written (${dossier.length} bytes)`);
+  const dossierPath = join(out, 'dossier.json');
+  writeFileSync(dossierPath, dossier);
+  const kib = (dossier.length / 1024).toFixed(1);
+  console.log(`Hammer & House dossier ready: ${dossierPath} (${kib} KiB)`);
 } catch (err) {
   if (err instanceof DossierError) {
     console.error(`main.ts: dossier refused: ${err.message}`);
