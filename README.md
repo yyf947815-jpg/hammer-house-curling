@@ -14,7 +14,10 @@ hairline cracks; a once-per-match **☄ Comet Stone** (press C) that
 bends almost twice as hard and trails star-dust; three match modes
 (Quick Duel 2 ends / Classic 4 / Championship 6), three AI difficulties
 (Rookie / Pro / Master), collision sparks, and a match statistics panel
-with achievement badges.
+with achievement badges. Both teams are on the ice as animated
+athletes: the thrower crouches in the hack and glides out in a lunge,
+two sweepers run with the stone scrubbing their brooms, and the
+opposing skip guards the house.
 
 - 4 ends, 8 stones a side, real scoring: only the team closest to the
   button scores, hammer passes to the team that did not score, blank

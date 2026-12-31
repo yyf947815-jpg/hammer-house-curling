@@ -640,6 +640,217 @@ function drawFox(ctx, cx, cy) {
   ctx.restore();
 }
 
+/** ---- Athletes -------------------------------------------------------
+ * Stylised 2.5D curlers drawn from shaded shapes: a thrower who crouches
+ * in the hack then glides out in a lunge, two sweepers who run with the
+ * stone scrubbing their brooms, and the opposing skip watching the house.
+ * Local space: origin at the feet, facing +x, ~108px tall at scale 1. */
+
+const SKINS = ['#f2c49b', '#c68863', '#8a5a3b', '#f7d7b5'];
+const HAIRS = ['#2b1c12', '#5a3a1a', '#14100c', '#7a4a21'];
+
+function limb(ctx, pts, width, colour) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+}
+
+function drawBroomShape(ctx, gripX, gripY, headX, headY, team) {
+  // Shaft from the hands down to a pad flat on the ice.
+  limb(ctx, [[gripX, gripY], [headX, headY - 4]], 5, '#7c4a21');
+  limb(ctx, [[gripX, gripY], [headX, headY - 4]], 2, '#a9713a');
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(Math.atan2(headY - gripY, headX - gripX) * 0.25);
+  const pad = ctx.createLinearGradient(-17, 0, 17, 0);
+  pad.addColorStop(0, team.handleDark);
+  pad.addColorStop(0.5, team.handle);
+  pad.addColorStop(1, team.handleDark);
+  ctx.fillStyle = pad;
+  roundRect(ctx, -17, -6, 34, 11, 5);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let i = -14; i <= 14; i += 4) ctx.fillRect(i, 4, 2, 5);
+  ctx.restore();
+}
+
+function drawCurler(ctx, o) {
+  const team = TEAMS[o.team];
+  const pants = o.team === 'red' ? '#1d2c3d' : '#33291a';
+  const skin = SKINS[o.variant % SKINS.length];
+  const hair = HAIRS[o.variant % HAIRS.length];
+  const t = (o.timeMs || 0) / 1000;
+  ctx.save();
+  ctx.translate(o.x, o.y);
+  // Long contact shadow on the ice.
+  ctx.beginPath();
+  ctx.ellipse(10, 4, 38, 8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10,34,64,0.35)';
+  ctx.fill();
+  ctx.scale((o.dir || 1) * (o.scale || 1), o.scale || 1);
+
+  // Pose joints: hip, shoulder, head, legs, arms, broom grip/head.
+  let hip, shoulder, head, legA, legB, armA, armB, broom = null;
+  const stride = Math.sin(t * 11 + (o.variant || 0));
+  if (o.pose === 'crouch') {           // set in the hack, stone in hand
+    const rock = Math.sin(t * 2.2) * 2;
+    hip = [-8 + rock, -36]; shoulder = [13 + rock, -60]; head = [25 + rock, -71];
+    legA = [hip, [-26, -20], [-44, -3]];            // back foot in the hack
+    legB = [hip, [15, -27], [9, 0]];                // front knee bent
+    armA = [[17 + rock, -58], [34, -40], [47, -21]]; // throwing arm to the stone
+    armB = [[8 + rock, -60], [-9, -46], [-21, -36]];
+    broom = { grip: [-21, -36], head: [-46, -4] };
+  } else if (o.pose === 'slide') {     // gliding lunge just after release
+    hip = [-2, -42]; shoulder = [20, -64]; head = [32, -74];
+    legA = [hip, [-26, -27], [-50, -11]];           // trailing leg, toe pointed
+    legB = [hip, [23, -25], [17, 0]];               // sliding foot under the knee
+    armA = [[24, -62], [40, -48], [54, -35]];       // follow-through reach
+    armB = [[14, -64], [-5, -54], [-24, -62]];      // balance arm
+    broom = { grip: [-24, -62], head: [-42, -18] };
+  } else if (o.pose === 'sweep') {     // running bent over the broom
+    const bob = Math.abs(Math.cos(t * 11 + (o.variant || 0))) * 3;
+    hip = [0, -50 - bob]; shoulder = [19, -77 - bob]; head = [31, -87 - bob];
+    legA = [hip, [9 + stride * 9, -27], [13 + stride * 17, -Math.max(0, Math.cos(t * 11)) * 7]];
+    legB = [hip, [3 - stride * 9, -27], [1 - stride * 17, -Math.max(0, -Math.cos(t * 11)) * 7]];
+    const scrub = Math.sin((o.timeMs || 0) / 55 + (o.variant || 0) * 2) * 13 * (o.intensity ?? 1);
+    const lift = (o.intensity ?? 1) < 0.5 ? 13 : 0; // broom up when not called
+    const headPt = [54, (o.side || 1) * scrub - lift];
+    const gripPt = [17, -62 - bob];
+    const hand1 = [gripPt[0] + (headPt[0] - gripPt[0]) * 0.32, gripPt[1] + (headPt[1] - gripPt[1]) * 0.32];
+    const hand2 = [gripPt[0] + (headPt[0] - gripPt[0]) * 0.62, gripPt[1] + (headPt[1] - gripPt[1]) * 0.62];
+    armA = [[22, -75 - bob], [33, -58 - bob], hand1];
+    armB = [[15, -77 - bob], [27, -62 - bob], hand2];
+    broom = { grip: gripPt, head: headPt, hands: [hand1, hand2] };
+  } else if (o.pose === 'cheer') {     // arms up at the final whistle
+    const hop = Math.abs(Math.sin(t * 5 + (o.variant || 0))) * 5;
+    hip = [0, -52 - hop]; shoulder = [2, -83 - hop]; head = [4, -97 - hop];
+    legA = [hip, [-8, -27 - hop], [-11, -hop]];
+    legB = [hip, [10, -27 - hop], [14, -hop]];
+    armA = [[7, -81 - hop], [21, -98 - hop], [27, -118 - hop]];
+    armB = [[-4, -81 - hop], [-18, -97 - hop], [-24, -116 - hop]];
+    broom = { grip: [27, -118 - hop], head: [44, -88 - hop] };
+  } else {                             // stand: skip watching, broom planted
+    const sway = Math.sin(t * 1.6 + (o.variant || 0) * 2) * 1.2;
+    hip = [0, -52]; shoulder = [2 + sway, -83]; head = [4 + sway, -97];
+    legA = [hip, [-7, -27], [-10, 0]];
+    legB = [hip, [9, -27], [13, 0]];
+    armA = [[7 + sway, -81], [20, -63], [24, -47]];
+    armB = [[-4 + sway, -81], [-16, -65], [-10, -51]]; // hand on hip
+    broom = { grip: [24, -60], head: [31, -2] };
+  }
+
+  // Far-side limbs first (darker), then torso, then near limbs.
+  limb(ctx, legA, 12, pants);
+  limb(ctx, armB, 10, team.handleDark);
+  // Torso: shaded jacket with a light stripe down the chest.
+  limb(ctx, [[hip[0] + 2, hip[1] + 2], [shoulder[0] + 2, shoulder[1] + 2]], 27, team.handleDark);
+  limb(ctx, [hip, shoulder], 26, team.handle);
+  limb(ctx, [[hip[0] - 4, hip[1] - 2], [shoulder[0] - 4, shoulder[1] - 2]], 9, 'rgba(255,255,255,0.20)');
+  limb(ctx, [[hip[0] + 7, hip[1] - 4], [shoulder[0] + 7, shoulder[1] + 4]], 3.5, 'rgba(255,255,255,0.85)');
+  // Near leg + shoe, near arm + glove.
+  limb(ctx, legB, 13, pants);
+  for (const leg of [legA, legB]) {
+    const foot = leg[2];
+    ctx.fillStyle = '#f4f8fc';
+    roundRect(ctx, foot[0] - 4, foot[1] - 5, 17, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = team.handleDark;
+    roundRect(ctx, foot[0] - 4, foot[1] - 8, 13, 5, 2.5);
+    ctx.fill();
+  }
+  if (broom) drawBroomShape(ctx, broom.grip[0], broom.grip[1], broom.head[0], broom.head[1], team);
+  limb(ctx, armA, 11, team.handle);
+  const hand = armA[2];
+  ctx.fillStyle = '#22303f';
+  ctx.beginPath(); ctx.arc(hand[0], hand[1], 5.5, 0, Math.PI * 2); ctx.fill();
+  if (broom && broom.hands) {
+    for (const h of broom.hands) {
+      ctx.beginPath(); ctx.arc(h[0], h[1], 5.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Head: skin, hair or team cap, ponytail for one sweeper, simple face.
+  if (o.variant % 4 === 1) { // ponytail swinging behind
+    ctx.strokeStyle = hair; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(head[0] - 8, head[1] - 4);
+    ctx.quadraticCurveTo(head[0] - 20, head[1] + 8, head[0] - 16 + stride * 3, head[1] + 24);
+    ctx.stroke();
+  }
+  ctx.fillStyle = skin;
+  ctx.beginPath(); ctx.arc(head[0], head[1], 11.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(190,120,80,0.35)';
+  ctx.beginPath(); ctx.arc(head[0] + 3, head[1] + 4, 8, 0.3, Math.PI * 0.9); ctx.fill();
+  if (o.variant % 4 === 0) { // team cap
+    ctx.fillStyle = team.handleDark;
+    ctx.beginPath(); ctx.arc(head[0] - 1, head[1] - 2, 12, Math.PI * 0.95, Math.PI * 2.02); ctx.fill();
+    roundRect(ctx, head[0] + 4, head[1] - 6, 15, 4.5, 2);
+    ctx.fill();
+  } else { // hair cap swept back
+    ctx.fillStyle = hair;
+    ctx.beginPath(); ctx.arc(head[0] - 2, head[1] - 3, 11.5, Math.PI * 0.85, Math.PI * 2.05); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(head[0] - 9, head[1] + 2, 5, 8, 0.3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#1c2733';
+  ctx.beginPath(); ctx.arc(head[0] + 6.5, head[1] + 0.5, 1.7, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,60,40,0.8)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(head[0] + 5, head[1] + 4.5, 3.4, 0.15, Math.PI * 0.62); ctx.stroke();
+  ctx.restore();
+}
+
+/** Build the cast for the current phase as y-sorted drawable actors. */
+export function buildActors({ phase, turnTeam, stone, sweeping, timeMs }) {
+  const actors = [];
+  const add = (o) => actors.push({ y: o.y, draw: (c) => drawCurler(c, { ...o, timeMs }) });
+  const opp = turnTeam === 'red' ? 'gold' : 'red';
+
+  if (phase === 'title') {
+    add({ x: 148, y: 614, team: 'red', pose: 'stand', dir: 1, variant: 0, scale: 1.06 });
+    add({ x: 1132, y: 614, team: 'gold', pose: 'stand', dir: -1, variant: 3, scale: 1.06 });
+    return actors;
+  }
+  if (phase === 'matchOver') {
+    add({ x: 158, y: 604, team: 'red', pose: 'cheer', dir: 1, variant: 0, scale: 1.05 });
+    add({ x: 252, y: 620, team: 'red', pose: 'cheer', dir: 1, variant: 1, scale: 0.98 });
+    add({ x: 1122, y: 604, team: 'gold', pose: 'stand', dir: -1, variant: 3, scale: 1.05 });
+    add({ x: 1030, y: 620, team: 'gold', pose: 'stand', dir: -1, variant: 2, scale: 0.98 });
+    return actors;
+  }
+
+  // Opposing skip + second guard the house from the far boards.
+  add({ x: 1160, y: 238, team: opp, pose: 'stand', dir: -1, variant: 3 });
+  add({ x: 1160, y: 494, team: opp, pose: 'stand', dir: -1, variant: 2 });
+
+  if (phase === 'aim' || phase === 'charging' || phase === 'aiThinking') {
+    add({ x: 124, y: 384, team: turnTeam, pose: 'crouch', dir: 1, variant: 0, scale: 1.04 });
+    add({ x: 298, y: 294, team: turnTeam, pose: 'stand', dir: 1, variant: 1 });
+    add({ x: 298, y: 502, team: turnTeam, pose: 'stand', dir: 1, variant: 2 });
+  } else if (phase === 'sliding' && stone) {
+    const team = stone.team;
+    add({ x: 286, y: 384, team, pose: 'slide', dir: 1, variant: 0, scale: 1.04 });
+    // Sweepers run with the stone, then peel to the boards at the house.
+    const peel = Math.max(0, Math.min(1, (stone.x - 800) / 130));
+    const sx = Math.min(stone.x + 64, 896);
+    for (const [i, side] of [[1, -1], [2, 1]]) {
+      const runY = Math.max(190, Math.min(538, stone.y + side * 54));
+      const peelY = side < 0 ? 206 : 526;
+      add({
+        x: sx, y: runY + (peelY - runY) * peel, team, pose: 'sweep', dir: 1,
+        variant: i, side: -side, intensity: sweeping ? 1 : 0.25,
+      });
+    }
+  } else if (phase === 'endScored') {
+    add({ x: 796, y: 208, team: 'red', pose: 'stand', dir: 1, variant: 1 });
+    add({ x: 796, y: 528, team: 'red', pose: 'stand', dir: 1, variant: 2 });
+    add({ x: 124, y: 384, team: turnTeam, pose: 'stand', dir: 1, variant: 0 });
+  }
+  return actors;
+}
+
 /** Match-over stats + achievements panel. */
 export function drawStatsPanel(ctx, stats, score) {
   ctx.save();

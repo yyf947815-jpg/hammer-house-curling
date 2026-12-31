@@ -14,7 +14,7 @@ import {
 } from './rules.js';
 import { AI_CALL_LABELS, chooseAiShot } from './ai.js';
 import {
-  drawAimGuide, drawArena, drawBroom, drawBrushTrail, drawCountingRings,
+  buildActors, drawAimGuide, drawArena, drawBrushTrail, drawCountingRings,
   drawHintBar, drawMessage, drawPowerMeter, drawScoreboard, drawSheet,
   drawStatsPanel, drawStone, drawTitleScreen, shotStoneOf,
 } from './render.js';
@@ -282,15 +282,19 @@ function render(now) {
   }
 
   const shot = shotStoneOf(state.stones);
-  const sorted = [...state.stones].sort((a, b) => a.y - b.y);
-  for (const stone of sorted) drawStone(ctx, stone, stone === shot);
+  // Athletes share the ice with the stones, depth-sorted by their feet.
+  const actors = buildActors({
+    phase: state.phase, turnTeam: state.turnTeam, stone: state.deliveredStone,
+    sweeping: playerIsSweeping(), timeMs: now,
+  });
+  const overlayPhase = state.phase === 'title' || state.phase === 'matchOver';
+  const entities = state.stones.map((stone) => ({
+    y: stone.y + 12, draw: () => drawStone(ctx, stone, stone === shot),
+  }));
+  if (!overlayPhase) entities.push(...actors.map((a) => ({ y: a.y, draw: () => a.draw(ctx) })));
+  entities.sort((a, b) => a.y - b.y);
+  for (const entity of entities) entity.draw();
   if (state.phase === 'endScored') drawCountingRings(ctx, state.counting, now);
-
-  const sweeping = playerIsSweeping();
-  if (state.phase === 'sliding' && state.deliveredStone && sweeping &&
-      !state.deliveredStone.out && stoneSpeed(state.deliveredStone) > 20) {
-    drawBroom(ctx, state.deliveredStone, now);
-  }
 
   drawScoreboard(ctx, {
     end: state.end,
@@ -318,6 +322,7 @@ function render(now) {
 
   if (state.phase === 'matchOver') drawStatsPanel(ctx, state.stats, state.score);
   if (state.phase === 'title') drawTitleScreen(ctx, now, state);
+  if (overlayPhase) for (const actor of actors) actor.draw(ctx);
 }
 
 // ---- Input ---------------------------------------------------------------
